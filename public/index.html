@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Talk to Rev | Revolt Motors Voice Assistant</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="/logo.png" />
+  <style>
+    body {
+      background: #FAFBFC;
+      font-family: 'Segoe UI', Arial, sans-serif;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      color: #212121;
+    }
+    .container {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      width: 100vw;
+    }
+    .logo {
+      position: absolute;
+      top: 24px;
+      left: 32px;
+      height: 26px;
+    }
+    .title {
+      margin-top: 64px;
+      font-size: 2rem;
+      font-weight: bold;
+      color: #1A2437;
+      margin-bottom: 40px;
+    }
+    .conversation {
+      display: none; /* Hide the conversation box */
+    }
+    .bubble {
+      padding: 12px 20px;
+      border-radius: 24px;
+      display: inline-block;
+      max-width: 85%;
+      word-break: break-word;
+      background: #F5F6FB;
+      color: #232B41;
+    }
+    .bubble.user {
+      background: #DFEFFA;
+      color: #125a99;
+      align-self: flex-end;
+    }
+    .bubble.ai {
+      background: #f5f6fb;
+      color: #232b41;
+      align-self: flex-start;
+    }
+    .mic-btn {
+      background: #007AFF;
+      border: none;
+      outline: none;
+      border-radius: 50%;
+      width: 80px;
+      height: 80px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 16px rgba(0,60,130,0.24);
+      cursor: pointer;
+      margin-bottom: 24px;
+      transition: all 0.2s ease;
+    }
+    .mic-btn:hover {
+      transform: scale(1.05);
+      box-shadow: 0 6px 20px rgba(0,60,130,0.32);
+    }
+    .mic-btn.active {
+      background: #EA4343;
+      animation: pulse 1.1s infinite;
+    }
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(234,67,67,0.3); }
+      70% { box-shadow: 0 0 0 22px rgba(234,67,67,0); }
+      100% { box-shadow: 0 0 0 0 rgba(234,67,67,0); }
+    }
+    .mic-icon {
+      width: 32px;
+      height: 32px;
+      fill: #fff;
+      transition: all 0.2s ease;
+    }
+    .mic-btn.active .mic-icon {
+      transform: scale(0.9);
+    }
+    .status {
+      font-size: 1.1rem;
+      margin-bottom: 24px;
+      color: #326496;
+      text-align: center;
+      min-height: 24px;
+    }
+  </style>
+</head>
+<body>
+  <div class="logo">
+    <img src="/logo.png" alt="Revolt Motors" height="32"/>
+  </div>
+  <div class="container">
+    <div class="title">
+      <span>
+        <img src="/rev-bot.png" alt="RevBot" height="36" style="vertical-align:middle; margin-right:8px;" />
+        Talk to Rev
+      </span>
+    </div>
+    <div id="conversation" class="conversation"></div>
+    <div id="status" class="status">Tap the mic to start chatting</div>
+    <button id="micBtn" class="mic-btn" aria-label="Microphone">
+      <svg class="mic-icon" viewBox="0 0 24 24">
+        <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/>
+        <path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/>
+      </svg>
+    </button>
+  </div>
+
+<script>
+let ws;
+let sessionId = null;
+let listening = false;
+let speechRecognition;
+let isSpeaking = false;
+let speechQueue = [];
+let recognitionActive = false;
+
+const conversationElem = document.getElementById('conversation');
+const statusElem = document.getElementById('status');
+const micBtn = document.getElementById('micBtn');
+const micIcon = document.getElementById('micIcon');
+
+function appendBubble(text, sender) {
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble ' + (sender === 'user' ? 'user' : 'ai');
+  bubble.textContent = text;
+  conversationElem.appendChild(bubble);
+  conversationElem.scrollTop = conversationElem.scrollHeight;
+}
+
+function connectWS() {
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(`${protocol}//${window.location.host}`);
+  
+  ws.onopen = () => {
+    console.log('WebSocket connected');
+    statusElem.textContent = "Connected. Tap the mic to start chatting";
+  };
+  
+  ws.onmessage = (event) => {
+    try {
+      const msg = JSON.parse(event.data);
+      
+      switch(msg.type) {
+        case 'connection_established':
+          sessionId = msg.sessionId;
+          statusElem.textContent = "Tap the mic to start chatting";
+          break;
+          
+        case 'ai_response':
+          appendBubble(msg.aiMessage, 'ai');
+          // Add to speech queue and process
+          speechQueue.push(msg.aiMessage);
+          processSpeechQueue();
+          break;
+          
+        case 'processing_voice':
+          statusElem.textContent = "Thinking...";
+          break;
+          
+        case 'conversation_interrupted':
+          statusElem.textContent = "Go ahead, I'm listening...";
+          break;
+          
+        case 'session_restarted':
+          statusElem.textContent = msg.message;
+          conversationElem.innerHTML = '';
+          speak(msg.message);
+          break;
+          
+        case 'processing_error':
+          appendBubble(msg.message, 'ai');
+          speak(msg.message);
+          break;
+          
+        case 'conversation_ended':
+          statusElem.textContent = msg.message;
+          listening = false;
+          micBtn.classList.remove('active');
+          speak(msg.message);
+          break;
+          
+        case 'rate_limit_exceeded':
+          statusElem.textContent = msg.message;
+          appendBubble(msg.message, 'ai');
+          speak(msg.message);
+          break;
+          
+        default:
+          console.log('Unknown message type:', msg.type);
+      }
+    } catch (error) {
+      console.error('Error parsing WebSocket message:', error);
+    }
+  };
+  
+  ws.onerror = (err) => {
+    console.error('WebSocket error:', err);
+    statusElem.textContent = "Connection error. Try refreshing!";
+  };
+  
+  ws.onclose = () => {
+    console.log('WebSocket disconnected');
+    statusElem.textContent = "Disconnected. Please refresh the page!";
+    listening = false;
+    micBtn.classList.remove('active');
+  };
+}
+
+function processSpeechQueue() {
+  if (!isSpeaking && speechQueue.length > 0) {
+    const text = speechQueue.shift();
+    speak(text, () => {
+      isSpeaking = false;
+      if (speechQueue.length > 0) {
+        processSpeechQueue();
+      } else if (listening && !recognitionActive) {
+        setTimeout(() => beginListening(), 500);
+      }
+    });
+  }
+}
+
+function speak(text, callback) {
+  if (!('speechSynthesis' in window)) {
+    if (callback) setTimeout(callback, 1000);
+    return;
+  }
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.rate = 1.0;
+  utterance.pitch = 1.0;
+  utterance.volume = 1.0;
+  
+  utterance.onstart = () => { isSpeaking = true; };
+  utterance.onend = () => { isSpeaking = false; if (callback) callback(); };
+  utterance.onerror = (event) => {
+    console.error('Speech synthesis error:', event);
+    isSpeaking = false;
+    if (callback) callback();
+  };
+  
+  window.speechSynthesis.speak(utterance);
+}
+
+function beginListening() {
+  if (!listening || recognitionActive) return;
+  
+  statusElem.textContent = 'Listening...';
+  micBtn.classList.add('active');
+
+  if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+    appendBubble("Speech recognition not supported in this browser.", 'ai');
+    statusElem.textContent = "Browser doesn't support speech recognition";
+    listening = false;
+    micBtn.classList.remove('active');
+    return;
+  }
+
+  const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
+  speechRecognition = new SpeechRecognitionAPI();
+  speechRecognition.continuous = false;
+  speechRecognition.interimResults = false;
+  speechRecognition.lang = 'en-IN';
+  speechRecognition.maxAlternatives = 1;
+
+  speechRecognition.onstart = () => {
+    recognitionActive = true;
+    statusElem.textContent = 'Listening...';
+  };
+
+  // ✅ Fixed version - interrupts AI if user asks new question
+  speechRecognition.onresult = (event) => {
+    const transcript = event.results[0][0].transcript;
+    appendBubble(transcript, 'user');
+    statusElem.textContent = "Thinking...";
+
+    // 🚨 Stop AI speech immediately when user speaks
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    speechQueue = [];
+    isSpeaking = false;
+
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({
+        type: 'voice_input',
+        transcript: transcript,
+        sessionId: sessionId
+      }));
+    }
+  };
+
+  speechRecognition.onerror = (event) => {
+    console.error('Speech recognition error:', event.error);
+    recognitionActive = false;
+    
+    if (event.error === 'no-speech') {
+      statusElem.textContent = "No speech detected. Try again.";
+      if (listening) setTimeout(() => beginListening(), 1000);
+    } else if (event.error === 'audio-capture') {
+      statusElem.textContent = "No microphone found. Please check your microphone.";
+      listening = false;
+      micBtn.classList.remove('active');
+    } else if (event.error === 'not-allowed') {
+      statusElem.textContent = "Microphone access denied. Please allow microphone access.";
+      listening = false;
+      micBtn.classList.remove('active');
+    } else {
+      statusElem.textContent = "Error: " + event.error;
+      if (listening) setTimeout(() => beginListening(), 1000);
+    }
+  };
+
+  speechRecognition.onend = () => {
+    recognitionActive = false;
+    if (listening && !isSpeaking) {
+      setTimeout(() => beginListening(), 300);
+    }
+  };
+
+  try {
+    speechRecognition.start();
+  } catch (error) {
+    console.error('Error starting speech recognition:', error);
+    recognitionActive = false;
+    statusElem.textContent = "Error starting microphone. Please try again.";
+    listening = false;
+    micBtn.classList.remove('active');
+  }
+}
+
+function stopListening() {
+  listening = false;
+  micBtn.classList.remove('active');
+  statusElem.textContent = "Tap the mic to start chatting";
+  
+  if (speechRecognition && recognitionActive) {
+    try { speechRecognition.stop(); } catch (error) { console.error('Error stopping speech recognition:', error); }
+    recognitionActive = false;
+  }
+  if ('speechSynthesis' in window) { window.speechSynthesis.cancel(); }
+  speechQueue = [];
+}
+
+micBtn.addEventListener('click', () => {
+  if (!listening) {
+    listening = true;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      connectWS();
+      setTimeout(() => beginListening(), 500);
+    } else {
+      beginListening();
+    }
+  } else {
+    stopListening();
+  }
+});
+
+window.addEventListener('load', () => { connectWS(); });
+window.addEventListener('beforeunload', () => {
+  stopListening();
+  if (ws && ws.readyState === WebSocket.OPEN) ws.close();
+});
+</script>
+</body>
+</html>
