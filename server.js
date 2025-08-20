@@ -9,7 +9,6 @@ require('dotenv').config();
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// Middleware
 app.use(cors({
     origin: process.env.CORS_ORIGIN || '*',
     methods: ['GET', 'POST', 'OPTIONS'],
@@ -102,7 +101,7 @@ const conversationHistory = new Map();
 
 // Enhanced rate limiting
 const rateLimiter = new Map();
-const RATE_LIMIT_WINDOW = 60000; // 1 minute
+const RATE_LIMIT_WINDOW = 60000; 
 const RATE_LIMIT_REQUESTS = 50; // 50 requests per minute
 const CONVERSATION_HISTORY_LIMIT = 20; // Keep last 20 exchanges
 
@@ -149,7 +148,7 @@ wss.on('connection', async (ws, req) => {
                 temperature: 0.8,
                 topP: 0.9,
                 topK: 40,
-                maxOutputTokens: 300, // Shorter responses for voice
+                maxOutputTokens: 300, 
                 responseMimeType: 'text/plain',
             },
             safetySettings: [
@@ -175,7 +174,7 @@ wss.on('connection', async (ws, req) => {
         // Create chat session with conversation history
         const history = conversationHistory.get(clientId) || [];
         const chat = model.startChat({
-            history: history.slice(-CONVERSATION_HISTORY_LIMIT) // Keep recent conversation context
+            history: history.slice(-CONVERSATION_HISTORY_LIMIT) 
         });
 
         activeConnections.get(connectionId).geminiChat = chat;
@@ -294,7 +293,7 @@ wss.on('connection', async (ws, req) => {
     // Auto-cleanup inactive connections
     const inactivityCheck = setInterval(() => {
         const connection = activeConnections.get(connectionId);
-        if (connection && (Date.now() - connection.lastActivity > 300000)) { // 5 minutes
+        if (connection && (Date.now() - connection.lastActivity > 300000)) { 
             console.log(`🧹 Cleaning up inactive connection: ${connectionId}`);
             clearInterval(inactivityCheck);
             cleanupConnection(connectionId);
@@ -345,7 +344,7 @@ async function handleVoiceInput(ws, connectionId, data) {
             processingTime: processingTime,
             messageId: Date.now().toString(),
             timestamp: new Date().toISOString(),
-            shouldSpeak: true // Indicate this should be spoken
+            shouldSpeak: true 
         }));
 
         console.log(`🎯 Voice response generated in ${processingTime}ms for ${connectionId}`);

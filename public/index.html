@@ -38,7 +38,7 @@
       margin-bottom: 40px;
     }
     .conversation {
-      display: none; /* Hide the conversation box */
+      display: none; 
     }
     .bubble {
       padding: 12px 20px;
@@ -289,13 +289,11 @@ function beginListening() {
     statusElem.textContent = 'Listening...';
   };
 
-  // ✅ Fixed version - interrupts AI if user asks new question
   speechRecognition.onresult = (event) => {
     const transcript = event.results[0][0].transcript;
     appendBubble(transcript, 'user');
     statusElem.textContent = "Thinking...";
 
-    // 🚨 Stop AI speech immediately when user speaks
     if ('speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }

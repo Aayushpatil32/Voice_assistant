@@ -90,9 +90,9 @@ To change the model, edit the `model` parameter in `server.js`:
 
 ```javascript
 const model = genAI.getGenerativeModel({
-    model: 'gemini-2.0-flash-live-001', // Change this line
+    model: 'gemini-2.0-flash-live-001', 
     systemInstruction: SYSTEM_INSTRUCTION,
-    // ...
+    
 });
 ```
 
